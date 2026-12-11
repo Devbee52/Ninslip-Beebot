@@ -8,4 +8,4 @@ uploads/
 logs/
 npm-debug.log*
 .DS_Store
-.vscode/
+.vscode/.git-push-cred
