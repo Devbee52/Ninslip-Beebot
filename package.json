@@ -1,0 +1,41 @@
+{
+  "name": "ninslip-telegram-bot",
+  "version": "1.0.0",
+  "description": "NIN & BVN verification Telegram bot — instant PDF slip downloads (Standard / Premium / Regular) with admin panel, broadcast, pause, ban and audit logs",
+  "main": "src/index.js",
+  "type": "commonjs",
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "scripts": {
+    "start": "node src/index.js",
+    "dev": "node --watch src/index.js",
+    "worker": "node src/services/pdfWorker.js",
+    "test": "node --test tests/*.test.js",
+    "lint": "node --check src/index.js && node --check src/bot/index.js"
+  },
+  "keywords": [
+    "telegram",
+    "bot",
+    "nin",
+    "bvn",
+    "slip",
+    "pdf",
+    "verification",
+    "railway"
+  ],
+  "author": "BeeStudioAI",
+  "license": "MIT",
+  "dependencies": {
+    "better-sqlite3": "^11.3.0",
+    "dotenv": "^16.4.5",
+    "express": "^4.19.2",
+    "node-telegram-bot-api": "^0.66.0",
+    "p-limit": "^5.0.0",
+    "pino": "^9.3.2",
+    "undici": "^6.19.8"
+  },
+  "optionalDependencies": {
+    "pdfmake": "^0.2.10"
+  }
+}

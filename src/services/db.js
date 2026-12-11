@@ -1,0 +1,154 @@
+'use strict';
+
+const fs = require('fs');
+const path = require('path');
+const Database = require('better-sqlite3');
+const config = require('../config');
+const logger = require('../utils/logger');
+
+let db = null;
+
+function open() {
+  if (db) return db;
+  const dir = path.dirname(config.db.path);
+  fs.mkdirSync(dir, { recursive: true });
+
+  db = new Database(config.db.path);
+  db.pragma('journal_mode = WAL');
+  db.pragma('busy_timeout = 5000');
+  db.pragma('synchronous = NORMAL');
+
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS users (
+      id            INTEGER PRIMARY KEY,
+      username      TEXT,
+      first_name    TEXT,
+      last_name     TEXT,
+      language_code TEXT,
+      status        TEXT NOT NULL DEFAULT 'active',   -- active | banned
+      is_admin      INTEGER NOT NULL DEFAULT 0,
+      free_queries  INTEGER NOT NULL DEFAULT 0,        -- remaining trial queries
+      created_at    TEXT NOT NULL,
+      last_seen_at  TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS queries (
+      id            INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id       INTEGER NOT NULL REFERENCES users(id),
+      query_type    TEXT NOT NULL,                     -- phone | nin | bvn | nin_validation | demography ...
+      input_value   TEXT NOT NULL,
+      report_id     TEXT,
+      status        TEXT NOT NULL DEFAULT 'pending',   -- pending | success | failed | invalid | no_data
+      api_message   TEXT,
+      slip_tier     TEXT,                              -- standard | premium | regular
+      cost          INTEGER NOT NULL DEFAULT 0,
+      used_free     INTEGER NOT NULL DEFAULT 0,
+      ip            TEXT,
+      created_at    TEXT NOT NULL,
+      completed_at  TEXT
+    );
+    CREATE INDEX IF NOT EXISTS idx_queries_user ON queries(user_id, created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_queries_status ON queries(status);
+
+    CREATE TABLE IF NOT EXISTS credit_logs (
+      id         INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id    INTEGER NOT NULL REFERENCES users(id),
+      amount     INTEGER NOT NULL,
+      reason     TEXT,
+      ref        TEXT,
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_credit_logs_user ON credit_logs(user_id, created_at DESC);
+
+    CREATE TABLE IF NOT EXISTS bot_state (
+      key        TEXT PRIMARY KEY,
+      value      TEXT
+    );
+  `);
+
+  // Seed free trial credits for users created before this column existed
+  db.prepare(
+    'UPDATE users SET free_queries = ? WHERE free_queries IS NULL'
+  ).run(config.pricing.freeTrialQueries);
+
+  return db;
+}
+
+function nowIso() {
+  return new Date().toISOString();
+}
+
+const userStmts = () => {
+  const d = open();
+  return {
+    upsert: d.prepare(`
+      INSERT INTO users (id, username, first_name, last_name, language_code, status, is_admin, free_queries, created_at, last_seen_at)
+      VALUES (@id, @username, @first_name, @last_name, @language_code, 'active', @is_admin, @free_queries, @created_at, @last_seen_at)
+      ON CONFLICT(id) DO UPDATE SET
+        username = CASE WHEN excluded.username IS NOT NULL THEN excluded.username ELSE users.username END,
+        first_name = CASE WHEN excluded.first_name IS NOT NULL THEN excluded.first_name ELSE users.first_name END,
+        last_name  = excluded.last_name,
+        language_code = excluded.language_code,
+        last_seen_at = excluded.last_seen_at
+    `),
+    get: d.prepare('SELECT * FROM users WHERE id = ?'),
+    setStatus: d.prepare('UPDATE users SET status = ? WHERE id = ?'),
+    addFree: d.prepare('UPDATE users SET free_queries = free_queries + ? WHERE id = ?'),
+    useFree: d.prepare('UPDATE users SET free_queries = free_queries - 1 WHERE id = ? AND free_queries > 0'),
+    count: d.prepare('SELECT COUNT(*) AS n FROM users'),
+    countActive: d.prepare("SELECT COUNT(*) AS n FROM users WHERE status = 'active'"),
+    list: d.prepare('SELECT * FROM users ORDER BY created_at DESC LIMIT ? OFFSET ?'),
+  };
+};
+
+const queryStmts = () => {
+  const d = open();
+  return {
+    insert: d.prepare(`
+      INSERT INTO queries (user_id, query_type, input_value, report_id, status, api_message, slip_tier, cost, used_free, ip, created_at, completed_at)
+      VALUES (@user_id, @query_type, @input_value, @report_id, @status, @api_message, @slip_tier, @cost, @used_free, @ip, @created_at, @completed_at)
+    `),
+    update: d.prepare(`
+      UPDATE queries SET status = @status, api_message = @api_message, report_id = @report_id, slip_tier = @slip_tier, cost = @cost, used_free = @used_free, completed_at = @completed_at
+      WHERE id = @id
+    `),
+    get: d.prepare('SELECT * FROM queries WHERE id = ?'),
+    byUser: d.prepare('SELECT * FROM queries WHERE user_id = ? ORDER BY created_at DESC LIMIT ? OFFSET ?'),
+    count: d.prepare('SELECT COUNT(*) AS n FROM queries'),
+    last24h: d.prepare("SELECT COUNT(*) AS n FROM queries WHERE created_at >= ?"),
+    byStatus: d.prepare('SELECT status, COUNT(*) AS n FROM queries GROUP BY status'),
+  };
+};
+
+const creditStmts = () => {
+  const d = open();
+  return {
+    add: d.prepare(`
+      INSERT INTO credit_logs (user_id, amount, reason, ref, created_at)
+      VALUES (@user_id, @amount, @reason, @ref, @created_at)
+    `),
+    balance: d.prepare('SELECT COALESCE(SUM(amount),0) AS balance FROM credit_logs WHERE user_id = ?'),
+    history: d.prepare('SELECT * FROM credit_logs WHERE user_id = ? ORDER BY created_at DESC LIMIT ? OFFSET ?'),
+  };
+};
+
+const stateStmts = () => {
+  const d = open();
+  return {
+    get: d.prepare('SELECT value FROM bot_state WHERE key = ?'),
+    set: d.prepare('INSERT INTO bot_state (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value'),
+  };
+};
+
+module.exports = {
+  open,
+  nowIso,
+  userStmts,
+  queryStmts,
+  creditStmts,
+  stateStmts,
+  /** @returns {import('better-sqlite3').Database} */
+  get raw() {
+    return open();
+  },
+};

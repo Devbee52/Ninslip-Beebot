@@ -1,0 +1,164 @@
+# NINSLIP TELEGRAM BOT 🚀
+
+A production-grade Telegram bot that lets users query their **NIN slip (Standard / Premium / Regular PDF)** with just their phone number — mirroring the behavior of the site/bot we reverse-engineered (`@ninslip_bot` / `dash.ninslip.com`).
+
+**Multi-user • Non-lagging • Strong error handling • Admin panel (broadcast, pause, ban, top-up, logs, stats)**
+
+---
+
+## How it works
+
+```
+User ──> Telegram ──> node-telegram-bot-api
+                          │
+                          ├─ SQLite (users, queries, credit logs, bot state)
+                          │
+                          ├─ Rate-limited Ninslip API client
+                          │     POST https://api.ninslip.com/phone/
+                          │     Authorization: Bearer <64-hex API key>
+                          │     {"number": "08012345678"}
+                          │
+                          └─ pdfmake → A4 PDF slip (Standard/Premium/Regular)
+                               └─ sent back to the user as a document 📎
+```
+
+The API contract is **verified** against the live endpoint:
+
+| Item | Verified |
+|---|---|
+| Endpoint | `POST https://api.ninslip.com/phone/` |
+| Auth | `Authorization: Bearer <64-char hex API key>` |
+| Body | `{"number": "08012345678"}` |
+| Success | `status/reportID/message/data{nin, names, gender, DOB, address, photo(base64)}` |
+| Invalid key | `401 {"status":"error","message":"Invalid API key"}` |
+
+The operator holds **one account API key** from `https://dash.ninslip.com/api-settings` (the same key used by the site dashboard). It is the only credential the bot needs against `api.ninslip.com`.
+
+---
+
+## Features
+
+### Users
+- 🔍 **Verify by phone number** (11-digit Nigerian, auto-normalizes `+234`/`234`/spaces/dashes)
+- 🔍 **Verify by NIN** and **BVN** (same slip pipeline)
+- 🖨️ **Three slip tiers**: ⭐ Standard · 💎 Premium · 📄 Regular (each with its own price)
+- 💳 **Wallet funding**: balance, top-up reference workflow, refunds on failed queries
+- 🎁 **Free trial queries** per new user (configurable)
+- 🧾 **History** of past queries with statuses
+- ⏳ Non-blocking processing: per-user lock + global concurrency cap → no lag under load
+
+### Admin
+- 📣 **Broadcast** to all users (with auto-ban of users who blocked the bot)
+- ⏸️ **Pause / Resume** the whole bot
+- 🚫 **Ban / Unban** by user ID or username
+- 💸 **Top-up** any user's wallet
+- 📊 **Stats**: total/active users, queries (all-time & 24h), spend, balance pool, per-status breakdown
+- 👥 **User browser** with pagination
+- 🌐 **Web panel** (Express): `/healthz`, `/`, JSON `/api/admin/*` — guarded by `ADMIN_API_TOKEN` in production
+
+---
+
+## Project layout
+
+```
+src/
+  index.js              # entrypoint: wiring, graceful shutdown
+  config/index.js       # env-based config + validation
+  utils/                # logger, helpers (phone normalize, cleanData)
+  services/
+    db.js               # SQLite (WAL), prepared statements
+    ninslipApi.js       # undici client + concurrency limiter + error taxonomy
+    credits.js          # wallet grant/charge/balance (transactional)
+    pdf.js / pdfmake.renderer.js   # A4 slip generator (pure JS, no headless browser)
+    pdf.chrome.js       # optional chrome renderer stub
+    policy.js           # per-user locks, ban/pause checks
+  bot/
+    index.js            # all handlers (commands, callbacks, admin flows)
+    state.js            # per-user conversational state (in-memory)
+    keyboards.js        # inline keyboards
+    messages.js         # user-facing copy
+    queryRunner.js      # end-to-end query: charge -> API -> PDF -> send
+  admin/web.js          # Express ops panel + health API
+tests/                  # node --test suite
+scripts/                # one-off scripts (see below)
+data/                   # SQLite lives here (gitignored)
+```
+
+---
+
+## Quick start (local)
+
+```bash
+cp .env.example .env
+# fill BOT_TOKEN, ADMIN_IDS, NINSLIP_API_KEY
+
+npm install
+npm start
+```
+
+`npm test` runs the unit suite. `npm run dev` runs with `node --watch`.
+
+### Env vars – the ones that matter
+
+| Var | What |
+|---|---|
+| `BOT_TOKEN` | Telegram bot token from @BotFather |
+| `ADMIN_IDS` | Comma-separated Telegram numeric IDs with admin powers |
+| `NINSLIP_API_KEY` | **Your 64-hex key** from `dash.ninslip.com/api-settings` |
+| `PRICE_STANDARD / PREMIUM / REGULAR` | Naira price per slip tier |
+| `FREE_TRIAL_QUERIES` | Free phone verifications per new user (0 = off) |
+| `PDF_RENDERER` | `pdfmake` (default, zero deps) or `chrome` |
+| `POLLING` | `true` = long-polling (Railway-friendly, no TLS), `false` + `WEBHOOK_DOMAIN` = webhook |
+| `DB_PATH` | SQLite file path; **on Railway point it at a mounted volume** (`/data/...`) |
+| `ADMIN_API_TOKEN` | Optional bearer token guarding the web admin JSON API |
+
+---
+
+## Deploy on Railway 🚄
+
+1. Create a new Railway project from your GitHub repo.
+2. Add the env vars above (`.env.example` blocks are commented per-var).
+3. Optional: add a **Volume** at `/data` and set `DB_PATH=/data/ninslip.sqlite` so users/credits survive new deploys.
+4. Deploy. `railway.json` already sets `node src/index.js` and a `/healthz` healthcheck.
+5. Open the generated public URL: `/` shows ops status; `/api/admin/stats` shows JSON stats.
+
+Notes:
+- Default **polling mode** needs no domain/TLS — simplest & free-tier friendly.
+- Railway's `PORT` is honored by the web panel automatically.
+
+---
+
+## Security notes
+
+- The docs' demo key returns `EXAMPLE_*` placeholders — `cleanData()` strips those so they never appear on a printed slip.
+- Failed upstream queries are **auto-refunded**; only successful queries cost the user.
+- Upstream calls are **concurrency-capped** (default 4) to stay under any dashboard rate limit.
+- The single API key is never sent to Telegram — it only leaves the process toward `api.ninslip.com`.
+- Logs mask phone/NIN middle digits.
+
+---
+
+## Ops quick reference (Telegram admin commands)
+
+| Do this | How |
+|---|---|
+| Open admin panel | `/start` → **Admin Panel** button |
+| Broadcast | Admin panel → **Broadcast** → send your message |
+| Pause bot | Admin panel → **Pause / Resume** |
+| Ban / Unban | Admin panel → **Ban** → send user ID or @username |
+| Top-up a user | Admin panel → **Top-up** → `<user_id> <amount>` |
+| User logs | Admin panel → **Users** (paged), or `/api/admin/users` on the web panel |
+
+---
+
+## Roadmap (suggested next steps)
+
+- [ ] Webhook mode with a Railway domain (see `.env.example`)
+- [ ] Manual / auto funding settlement webhook + `AWAIT_FUND_REF` receipt image parsing
+- [ ] chrome renderer for pixel-perfect HTML slips (`PDF_RENDERER=chrome`)
+- [ ] Rate-limit per user, per hour
+- [ ] Export admin stats CSV / charts
+
+---
+
+*Built with ❤️ by BeeStudioAI — architecture-first, verified end-to-end.*
