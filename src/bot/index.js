@@ -177,9 +177,22 @@ async function handleCallback(bot, cb) {
       return;
     }
     const tier = state.get(u.id).tier || 'regular';
+
+    // ---- per-user rolling hourly rate limit (0 = off) ----
+    const hourlyCap = config.limits.queriesPerHour;
+    if (hourlyCap > 0) {
+      const since = new Date(Date.now() - 3600 * 1000).toISOString();
+      const recent = db.queryStmts().countSince.get(u.id, since).n;
+      if (recent >= hourlyCap) {
+        await edit(`🕒 **Rate limit reached.** You have used **${recent}** queries in the last hour (max **${hourlyCap}**). Please try again later.`, { reply_markup: keyboards.backToMenu() });
+        return;
+      }
+    }
+
     // execute full query flow
-    const release = policy.acquire(u.id);
+    let release;
     try {
+      release = await policy.acquire(u.id);
       await edit(messages.processingMessage(), {});
       const res = await runQuery({ bot, userId: u.id, chatId, user, tier, type, input });
       if (res && res.ok) {
@@ -195,7 +208,7 @@ async function handleCallback(bot, cb) {
         await bot.sendMessage(chatId, messages.errorMessage({}), { parse_mode: 'Markdown', reply_markup: keyboards.retryKeyboard(input) }).catch(() => {});
       }
     } finally {
-      release();
+      if (release) release();
       state.clear(u.id);
     }
     return;
@@ -205,12 +218,7 @@ async function handleCallback(bot, cb) {
   if (data === 'action:fund') {
     const bal = credits.balance(u.id);
     await edit(messages.fundMessage(bal), {
-      reply_markup: {
-        inline_keyboard: [
-          [{ text: '✅ I have paid (send receipt)', callback_data: 'action:fund_done' }],
-          [{ text: '◀️ Back', callback_data: 'action:menu' }],
-        ],
-      },
+      reply_markup: keyboards.fundKeyboard({ linkUrl: config.payment.linkUrl }),
     });
     return;
   }
@@ -410,6 +418,16 @@ async function handleText(bot, msg) {
 
   if (s.step === 'AWAIT_FUND_REF') {
     state.clear(u.id);
+    // Audit the request so admins have a record even if they miss the ping.
+    db.fundStmts().insert.run({ user_id: u.id, ref_text: text.slice(0, 500), status: 'pending', created_at: db.nowIso() });
+    logger.info({ userId: u.id, ref: text.slice(0, 80) }, 'fund.request');
+    const who = displayName(u);
+    for (const adminId of config.admins) {
+      await bot.sendMessage(adminId,
+        `💸 **New funding reference**\n\n👤 User: \`${u.id}\` (${who})\n📝 Reference: \`${text.slice(0, 120)}\`\n\nUse **Top-up** in the Admin Panel: \`${u.id} <amount>\``,
+        { parse_mode: 'Markdown' },
+      ).catch(() => {});
+    }
     await bot.sendMessage(u.id, '✅ Thanks! Your payment reference has been noted. An admin will credit your wallet shortly.', {}).catch(() => {});
     return;
   }

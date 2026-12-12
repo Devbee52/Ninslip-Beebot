@@ -16,28 +16,28 @@ async function startTelegramBot() {
   } else {
     const url = `https://${config.telegram.webhookDomain}${config.telegram.webhookPath}`;
     bot = new TelegramBot(config.telegram.token);
+    logger.info({ url }, 'webhook.set');
     await bot.setWebHook(url);
+    logger.info({ url }, 'webhook.set.ok');
   }
 
   buildBot(bot);
 
   bot.on('polling_error', (err) => logger.error({ err: err.message }, 'polling_error'));
   bot.on('error', (err) => logger.error({ err: err.message }, 'bot_error'));
-  logger.info({ polling: config.telegram.polling }, 'telegram.bot.started');
+  logger.info({ polling: config.telegram.polling, webhookDomain: config.telegram.webhookDomain }, 'telegram.bot.started');
   return bot;
 }
 
-function startWeb() {
-  const app = createWebApp();
-  const port = process.env.WEBHOOK_PORT || config.telegram.webhookPort || 8080;
-  if (config.telegram.polling) {
-    // In polling mode we still expose the ops/web admin panel on the same port.
-    const server = app.listen(port, () => {
-      logger.info({ port }, 'webpanel.started');
-    });
-    return server;
-  }
-  return app.listen(port, () => logger.info({ port }, 'webhook.listen'));
+function startWeb(onUpdate) {
+  const app = createWebApp({ onUpdate, webhookPath: config.telegram.webhookPath });
+  // Honour Railway's PORT first, then WEBHOOK_PORT, then the config default.
+  const port = Number(process.env.PORT) || config.telegram.webhookPort || 8080;
+  // In polling mode we still expose the ops/web admin panel on the same port.
+  const server = app.listen(port, () => {
+    logger.info({ port, mode: config.telegram.polling ? 'polling+webpanel' : 'webhook' }, 'web.listen');
+  });
+  return server;
 }
 
 async function main() {
@@ -53,8 +53,8 @@ async function main() {
   db.open();
   logger.info('db.ready');
 
-  await startTelegramBot();
-  startWeb();
+  const bot = await startTelegramBot();
+  startWeb((body) => bot.processUpdate(body));
 
   process.on('SIGINT', () => { logger.info('shutdown'); process.exit(0); });
   process.on('SIGTERM', () => { logger.info('shutdown'); process.exit(0); });

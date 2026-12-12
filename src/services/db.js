@@ -64,6 +64,15 @@ function open() {
       key        TEXT PRIMARY KEY,
       value      TEXT
     );
+
+    CREATE TABLE IF NOT EXISTS fund_requests (
+      id         INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id    INTEGER NOT NULL REFERENCES users(id),
+      ref_text   TEXT NOT NULL,
+      status     TEXT NOT NULL DEFAULT 'pending',  -- pending | credited | declined
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_fund_requests_status ON fund_requests(status, created_at DESC);
   `);
 
   // Seed free trial credits for users created before this column existed
@@ -115,7 +124,8 @@ const queryStmts = () => {
     get: d.prepare('SELECT * FROM queries WHERE id = ?'),
     byUser: d.prepare('SELECT * FROM queries WHERE user_id = ? ORDER BY created_at DESC LIMIT ? OFFSET ?'),
     count: d.prepare('SELECT COUNT(*) AS n FROM queries'),
-    last24h: d.prepare("SELECT COUNT(*) AS n FROM queries WHERE created_at >= ?"),
+    last24h: d.prepare('SELECT COUNT(*) AS n FROM queries WHERE created_at >= ?'),
+    countSince: d.prepare('SELECT COUNT(*) AS n FROM queries WHERE user_id = ? AND created_at >= ?'),
     byStatus: d.prepare('SELECT status, COUNT(*) AS n FROM queries GROUP BY status'),
   };
 };
@@ -129,6 +139,15 @@ const creditStmts = () => {
     `),
     balance: d.prepare('SELECT COALESCE(SUM(amount),0) AS balance FROM credit_logs WHERE user_id = ?'),
     history: d.prepare('SELECT * FROM credit_logs WHERE user_id = ? ORDER BY created_at DESC LIMIT ? OFFSET ?'),
+  };
+};
+
+const fundStmts = () => {
+  const d = open();
+  return {
+    insert: d.prepare('INSERT INTO fund_requests (user_id, ref_text, status, created_at) VALUES (@user_id, @ref_text, @status, @created_at)'),
+    listPending: d.prepare('SELECT * FROM fund_requests WHERE status = ? ORDER BY created_at DESC LIMIT ? OFFSET ?'),
+    mark: d.prepare('UPDATE fund_requests SET status = ? WHERE id = ?'),
   };
 };
 
@@ -146,6 +165,7 @@ module.exports = {
   userStmts,
   queryStmts,
   creditStmts,
+  fundStmts,
   stateStmts,
   /** @returns {import('better-sqlite3').Database} */
   get raw() {

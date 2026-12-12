@@ -52,6 +52,23 @@ const config = {
     renderer: process.env.PDF_RENDERER || 'pdfmake',
   },
 
+  payment: {
+    // Which top-up method to advertise: 'bank' (manual transfer + admin credit)
+    // or 'link' (instant Paystack/Flutterwave/whatever checkout URL).
+    method: process.env.PAYMENT_METHOD || 'bank',
+    bankName: process.env.PAYMENT_BANK_NAME || 'GTBank',
+    accountName: process.env.PAYMENT_ACCOUNT_NAME || '',
+    accountNumber: process.env.PAYMENT_ACCOUNT_NUMBER || '',
+    minAmount: int(process.env.PAYMENT_MIN_AMOUNT, 100),
+    maxAmount: int(process.env.PAYMENT_MAX_AMOUNT, 100000),
+    linkUrl: process.env.PAYMENT_LINK_URL || '',
+  },
+
+  limits: {
+    // Max verification queries a user may run per rolling hour (0 = unlimited).
+    queriesPerHour: int(process.env.RATE_LIMIT_QUERIES_PER_HOUR, 0),
+  },
+
   logLevel: process.env.LOG_LEVEL || 'info',
   timezone: process.env.TZ || 'Africa/Lagos',
 
@@ -61,6 +78,10 @@ const config = {
     if (!this.ninslip.apiKey) errors.push('NINSLIP_API_KEY is required (get it from https://dash.ninslip.com/api-settings)');
     if (this.telegram.polling === false && !this.telegram.webhookDomain) {
       errors.push('WEBHOOK_DOMAIN is required when POLLING=false');
+    }
+    if (this.payment.method === 'bank' && !this.payment.accountNumber) {
+      // Not fatal: fall back to generic instructions, but warn loudly.
+      console.warn('⚠ PAYMENT_ACCOUNT_NAME/PAYMENT_ACCOUNT_NUMBER not set — fund message will show generic instructions');
     }
     return errors;
   },

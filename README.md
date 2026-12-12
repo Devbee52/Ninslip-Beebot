@@ -153,10 +153,11 @@ Notes:
 
 ## Roadmap (suggested next steps)
 
-- [ ] Webhook mode with a Railway domain (see `.env.example`)
-- [ ] Manual / auto funding settlement webhook + `AWAIT_FUND_REF` receipt image parsing
+- [x] Webhook mode with a Railway domain (`POLLING=false` + `WEBHOOK_DOMAIN`) — **wired end-to-end, incl. the `/webhook` ingress route**
+- [x] Funding: configurable bank details or instant checkout link + receipt/ref submission that **pings all admins** and stores a `fund_requests` audit trail
+- [x] Rate-limit per user, per hour (`RATE_LIMIT_QUERIES_PER_HOUR`)
 - [ ] chrome renderer for pixel-perfect HTML slips (`PDF_RENDERER=chrome`)
-- [ ] Rate-limit per user, per hour
+- [ ] Auto-funding settlement webhook (Paystack/Flutterwave → auto-credit wallets)
 - [ ] Export admin stats CSV / charts
 
 ---

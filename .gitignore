@@ -9,3 +9,5 @@ logs/
 npm-debug.log*
 .DS_Store
 .vscode/.git-push-cred
+
+.git-push-cred

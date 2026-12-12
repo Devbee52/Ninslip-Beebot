@@ -1,12 +1,16 @@
 'use strict';
 
-const config = require('../config');
 const { TIERS } = require('../services/credits');
+const config = require('../config');
 const keyboards = require('./keyboards');
 
 const fmtN = (n) => `₦${Number(n).toLocaleString()}`;
 
 function startMessage(firstName) {
+  const free = config.pricing.freeTrialQueries;
+  const freeLine = free > 0
+    ? `🎁 You currently have **${free} free trial ${free === 1 ? 'query' : 'queries'}** on first use.`
+    : '';
   return [
     `👋 Welcome, ${firstName || 'friend'}!`,
     '',
@@ -17,10 +21,10 @@ function startMessage(firstName) {
     '✅ Print at any cybercafé or print shop later',
     '',
     `💡 Each query costs ${fmtN(TIERS.standard.price)} (Standard), ${fmtN(TIERS.premium.price)} (Premium) or ${fmtN(TIERS.regular.price)} (Regular).`,
-    `You currently have a **free balance of ${fmtN(config.pricing.freeTrialQueries)}** on first use.`,
+    freeLine,
     '',
     'Use the buttons below 👇',
-  ].join('\n');
+  ].filter((l) => l !== '').join('\n');
 }
 
 function helpMessage() {
@@ -48,22 +52,7 @@ function helpMessage() {
   ].join('\n');
 }
 
-function fundMessage(balance) {
-  return [
-    '📥 **Fund your wallet**',
-    '',
-    `Current balance: **${fmtN(balance)}**`,
-    '',
-    'Send an amount between **₦100 and ₦100,000** to the account below:',
-    '',
-    // Operator fills these in (admin panel / .env)
-    '**Bank:** GTBank',
-    '**Account Name:** Your Business Name',
-    '**Account Number:** 0123456789',
-    '',
-    '_After transfer, send a message with your transaction reference/receipt (or use the button below) so an admin credits you._',
-  ].join('\n');
-}
+
 
 function balanceMessage(user, queryCount) {
   return [
@@ -73,6 +62,41 @@ function balanceMessage(user, queryCount) {
     `Free queries left: **${user.free_queries}**`,
     `Total queries used: **${queryCount}**`,
   ].join('\n');
+}
+
+function fundMessage(balance) {
+  const p = config.payment;
+  const lines = [
+    '📥 **Fund your wallet**',
+    '',
+    `Current balance: **${fmtN(balance)}**`,
+  ];
+  if (p.method === 'link' && p.linkUrl) {
+    lines.push(
+      '',
+      `Tap **💳 Pay with Card / Transfer** below to open the secure checkout.`,
+      `Minimum top-up: **${fmtN(p.minAmount)}** · Maximum: **${fmtN(p.maxAmount)}**`,
+      '',
+      '_After paying, tap **✅ I have paid** and send the transaction reference so an admin credits your wallet instantly._',
+    );
+  } else if (p.accountNumber) {
+    lines.push(
+      '',
+      `Top up between **${fmtN(p.minAmount)} and ${fmtN(p.maxAmount)}** via bank transfer to:`,
+      '',
+      `**Bank:** ${p.bankName || '—'}`,
+      `**Account Name:** ${p.accountName || '—'}`,
+      `**Account Number:** \`${p.accountNumber}\``,
+      '',
+      `_After transfer, tap **✅ I have paid** and send your transaction reference/receipt so an admin credits you._`,
+    );
+  } else {
+    lines.push(
+      '',
+      'Please contact support for the transfer details, then send your payment reference so an admin credits your wallet. 🙏',
+    );
+  }
+  return lines.join('\n');
 }
 
 function confirmChargeMessage(phone, tier, price, balance) {

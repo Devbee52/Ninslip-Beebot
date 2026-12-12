@@ -12,14 +12,29 @@ const logger = require('../utils/logger');
  */
 const locks = new Map();
 
-/** @returns {() => void} release function */
+/**
+ * Acquire the per-user mutex.
+ * @returns {Promise<() => void>} resolves to a release function once the lock
+ * is actually obtained (i.e. the previous holder has released). Callers must
+ * `await` it and always call the returned release() in a finally block.
+ */
 function acquire(userId) {
+  const prev = locks.get(userId) || Promise.resolve();
   let release;
   const p = new Promise((resolve) => { release = resolve; });
-  const prev = locks.get(userId) || Promise.resolve();
   const next = prev.then(() => p);
   locks.set(userId, next);
-  return release;
+  // Our turn starts when `prev` resolves (previous holder released, or we're
+  // the first). Hand back a guarded release that resolves `p`, which in turn
+  // unblocks the next waiter chained on `next`.
+  return prev.then(() => {
+    let done = false;
+    return () => {
+      if (done) return;
+      done = true;
+      release();
+    };
+  });
 }
 
 function canQuery(userId) {

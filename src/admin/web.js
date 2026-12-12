@@ -27,11 +27,24 @@ function gate(req, res, next) {
   res.status(401).json({ error: 'unauthorized' });
 }
 
-function createWebApp() {
+function createWebApp({ onUpdate, webhookPath = '/webhook' } = {}) {
   const app = express();
   app.use(express.json());
 
   app.get('/healthz', (req, res) => res.json({ ok: true, ts: Date.now() }));
+
+  // Telegram webhook ingress (used when POLLING=false). Feed every update
+  // to the bot; always ack with 200 so Telegram stops retrying promptly.
+  if (typeof onUpdate === 'function') {
+    app.post(webhookPath, (req, res) => {
+      Promise.resolve(onUpdate(req.body))
+        .then(() => res.sendStatus(200))
+        .catch((e) => {
+          logger.error({ err: (e && e.message) || String(e) }, 'webhook.process_error');
+          res.sendStatus(200);
+        });
+    });
+  }
 
   app.get('/', (req, res) => {
     const totalUsers = db.userStmts().count.get().n;
@@ -91,3 +104,4 @@ function createWebApp() {
 }
 
 module.exports = { createWebApp };
+

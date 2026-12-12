@@ -92,19 +92,20 @@ function usersPage(offset, perPage, total) {
   return { inline_keyboard: rows, perPage, total };
 }
 
-function confirmKeyboard(action, payload) {
-  return {
-    inline_keyboard: [
-      [
-        { text: '✅ Confirm', callback_data: `confirm:${action}:${payload}` },
-        { text: '❌ Cancel', callback_data: 'action:menu' },
-      ],
-    ],
-  };
+function fundKeyboard({ linkUrl } = {}) {
+  const rows = [];
+  if (linkUrl) {
+    rows.push([{ text: '💳 Pay with Card / Transfer', url: linkUrl }]);
+  }
+  rows.push([
+    { text: '✅ I have paid (send receipt)', callback_data: 'action:fund_done' },
+    { text: '◀️ Back', callback_data: 'action:menu' },
+  ]);
+  return { inline_keyboard: rows };
 }
 
 function backToMenu() {
   return { inline_keyboard: [[{ text: '◀️ Back to Menu', callback_data: 'action:menu' }]] };
 }
 
-module.exports = { mainMenu, tierKeyboard, retryKeyboard, adminMenu, usersPage, confirmKeyboard, backToMenu };
+module.exports = { mainMenu, tierKeyboard, retryKeyboard, adminMenu, usersPage, fundKeyboard, backToMenu };
