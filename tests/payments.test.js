@@ -99,6 +99,75 @@ test('clampAmount bounds to min/max config', () => {
   assert.strictEqual(payments.clampAmount(999999999), require('../src/config').payment.maxAmount);
 });
 
+test('generateVirtualAccount provisions and stores a dedicated NUBAN (stubbed API)', async () => {
+  seedUser(9);
+  // Patch undici's request so no real HTTP goes out.
+  const undici = require('undici');
+  const realRequest = undici.request;
+  const calls = [];
+  undici.request = async (url, opts) => ({
+    statusCode: 200,
+    body: {
+      json: async () => {
+        calls.push(opts && opts.body ? JSON.parse(opts.body) : null);
+        if (url.includes('/customer')) return { status: true, data: { customer_code: 'CUS_9' } };
+        return { status: true, data: { dedicated_account_number: '9876543210', bank: { name: 'Paystack Test Bank' } } };
+      },
+    },
+  });
+  try {
+    const acct = await payments.generateVirtualAccount(9);
+    assert.strictEqual(acct.number, '9876543210');
+    assert.strictEqual(acct.customerCode, 'CUS_9');
+    assert.strictEqual(acct.bank, 'Paystack Test Bank');
+    // Persisted on the user row.
+    const row = db.userStmts().byVirtualAccount.get('9876543210');
+    assert.ok(row);
+    assert.strictEqual(row.id, 9);
+    assert.strictEqual(row.paystack_customer, 'CUS_9');
+    // ensureCustomer called /customer, then /dedicated_account with the code.
+    assert.strictEqual(calls.length, 2);
+    assert.deepStrictEqual(calls[1], { customer: 'CUS_9' });
+  } finally {
+    undici.request = realRequest;
+  }
+});
+
+test('generateVirtualAccount reuses an existing customer code', async () => {
+  seedUser(10);
+  const undici = require('undici');
+  const realRequest = undici.request;
+  const calls = [];
+  undici.request = async (url, opts) => ({
+    statusCode: 200,
+    body: {
+      json: async () => {
+        calls.push(url.includes('/customer') ? 'customer' : 'dedicated');
+        if (url.includes('/customer')) throw new Error('should not create customer again');
+        return { status: true, data: { dedicated_account_number: '5550001111', bank: { name: 'B' } } };
+      },
+    },
+  });
+  try {
+    db.userStmts().setCustomer.run('CUS_10', 10);
+    const acct = await payments.generateVirtualAccount(10);
+    assert.strictEqual(acct.customerCode, 'CUS_10');
+    assert.strictEqual(acct.number, '5550001111');
+    assert.deepStrictEqual(calls, ['dedicated']);
+  } finally {
+    undici.request = realRequest;
+  }
+});
+
+test('dedicatedAccountMessage renders account number / bank', () => {
+  const messages = require('../src/bot/messages');
+  const out = messages.dedicatedAccountMessage({ number: '0123456789', bank: 'GTBank' });
+  assert.ok(out.includes('0123456789'));
+  assert.ok(out.includes('GTBank'));
+  const err = messages.dedicatedAccountMessage(null);
+  assert.ok(err.includes('Could not create'));
+});
+
 test('cleanup temp db', () => {
   try { fs.unlinkSync(tmp); } catch (_) {}
 });

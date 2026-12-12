@@ -223,6 +223,35 @@ async function handleCallback(bot, cb) {
     });
     return;
   }
+  if (data === 'action:dedicated_account') {
+    if (!payments.isEnabled()) {
+      await edit('⚠️ Bank-transfer auto-settlement is not enabled. Please use the other top-up options.', { reply_markup: keyboards.backToMenu() });
+      return;
+    }
+    try {
+      // Prefer an already-assigned account; otherwise provision a new one.
+      const row = db.userStmts().get.get(u.id);
+      let acct = null;
+      if (row && row.virtual_account_number) {
+        acct = { number: row.virtual_account_number, bank: row.virtual_account_bank || '' };
+      } else {
+        const created = await payments.generateVirtualAccount(u.id);
+        acct = { number: created.number, bank: created.bank };
+      }
+      await edit(messages.dedicatedAccountMessage(acct), {
+        reply_markup: {
+          inline_keyboard: [
+            [{ text: '⚡ Instant Top-up', callback_data: 'action:pay_now' }],
+            [{ text: '◀️ Back', callback_data: 'action:fund' }],
+          ],
+        },
+      });
+    } catch (e) {
+      logger.error({ err: (e && e.message) || String(e) }, 'dedicated_account.error');
+      await edit(messages.dedicatedAccountMessage(null), { reply_markup: keyboards.backToMenu() });
+    }
+    return;
+  }
   if (data === 'action:pay_now') {
     if (!payments.isEnabled()) {
       await edit('⚠️ Instant checkout is not enabled. Please use the bank transfer option.', { reply_markup: keyboards.backToMenu() });

@@ -30,7 +30,6 @@ const config = require('../config');
 const db = require('./db');
 const credits = require('./credits');
 const logger = require('../utils/logger');
-const { request } = require('undici');
 
 const PS_BASE = 'https://api.paystack.co';
 
@@ -45,6 +44,8 @@ async function psRequest(method, path, body) {
     err.code = 'PAYSTACK_DISABLED';
     throw err;
   }
+  // Resolve undici lazily so tests can stub require('undici').request.
+  const { request } = require('undici');
   const res = await request(`${PS_BASE}${path}`, {
     method,
     headers: {

@@ -99,6 +99,23 @@ function fundMessage(balance) {
   return lines.join('\n');
 }
 
+function dedicatedAccountMessage(acct) {
+  if (!acct || !acct.number) {
+    return '⚠️ Could not create a dedicated account right now. Please try again shortly, or use **⚡ Instant Top-up** if available.';
+  }
+  return [
+    '🏦 **Your dedicated bank account**',
+    '',
+    'Use this account for **bank-transfer funding** — your wallet is credited **automatically** once money lands (no admin needed).',
+    '',
+    `**Bank:** ${acct.bank || '—'}`, 
+    `**Account Name:** ${acct.accountName || '—'}`, 
+    `**Account Number:** \`${acct.number}\``, 
+    '',
+    'Transfers to this number are attributed to your profile instantly.', 
+  ].join('\n');
+}
+
 function confirmChargeMessage(phone, tier, price, balance) {
   return [
     '✅ **Ready to verify!**',
@@ -174,6 +191,7 @@ module.exports = {
   startMessage,
   helpMessage,
   fundMessage,
+  dedicatedAccountMessage,
   balanceMessage,
   confirmChargeMessage,
   insufficientFunds,
