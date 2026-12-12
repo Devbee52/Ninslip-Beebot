@@ -6,6 +6,7 @@ const logger = require('../utils/logger');
 const db = require('../services/db');
 const credits = require('../services/credits');
 const policy = require('../services/policy');
+const payments = require('../services/payments');
 
 
 /**
@@ -29,7 +30,12 @@ function gate(req, res, next) {
 
 function createWebApp({ onUpdate, webhookPath = '/webhook' } = {}) {
   const app = express();
-  app.use(express.json());
+
+  // Capture the raw body for signature verification (Paystack HMAC is computed
+  // over the exact bytes sent, before JSON parsing).
+  app.use(express.json({
+    verify: (req, _res, buf) => { req.rawBody = buf.toString('utf8'); },
+  }));
 
   app.get('/healthz', (req, res) => res.json({ ok: true, ts: Date.now() }));
 
@@ -41,6 +47,28 @@ function createWebApp({ onUpdate, webhookPath = '/webhook' } = {}) {
         .then(() => res.sendStatus(200))
         .catch((e) => {
           logger.error({ err: (e && e.message) || String(e) }, 'webhook.process_error');
+          res.sendStatus(200);
+        });
+    });
+  }
+
+  // Paystack auto-settlement webhook. Verify the HMAC signature, then settle
+  // eligible events. Always ack 200 so Paystack stops retrying.
+  if (payments.isEnabled()) {
+    app.post(config.paystack.webhookPath, (req, res) => {
+      const raw = req.rawBody || '';
+      const sig = req.get('x-paystack-signature') || '';
+      if (!payments.isValidSignature(raw, sig)) {
+        logger.warn({ ip: req.ip }, 'paystack.webhook.bad_signature');
+        return res.status(401).json({ error: 'invalid signature' });
+      }
+      payments.handleEvent(req.body)
+        .then((summary) => {
+          if (summary) logger.info(summary, 'paystack.webhook.settled');
+          res.sendStatus(200);
+        })
+        .catch((e) => {
+          logger.error({ err: (e && e.message) || String(e) }, 'paystack.webhook.error');
           res.sendStatus(200);
         });
     });

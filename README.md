@@ -111,6 +111,7 @@ npm start
 | `POLLING` | `true` = long-polling (Railway-friendly, no TLS), `false` + `WEBHOOK_DOMAIN` = webhook |
 | `DB_PATH` | SQLite file path; **on Railway point it at a mounted volume** (`/data/...`) |
 | `ADMIN_API_TOKEN` | Optional bearer token guarding the web admin JSON API |
+| `PAYSTACK_SECRET_KEY` | **Optional.** Enables instant top-up + NUBAN auto-settlement (see below) |
 
 ---
 
@@ -125,6 +126,20 @@ npm start
 Notes:
 - Default **polling mode** needs no domain/TLS — simplest & free-tier friendly.
 - Railway's `PORT` is honored by the web panel automatically.
+
+---
+
+## Paystack instant top-up & NUBAN auto-settlement
+
+When you set **`PAYSTACK_SECRET_KEY`** (from `dashboard.paystack.com/#/settings/developers`), funding becomes fully automatic — no more manual admin crediting:
+
+- **Instant checkout** — users tap **⚡ Instant Top-up** in the Fund Wallet screen, enter an amount (clamped to `PAYMENT_MIN/MAX_AMOUNT`), and open a per-user Paystack checkout (card / transfer / USSD / bank). The reference is stored against their Telegram id.
+- **Auto-credit** — Paystack posts `charge.success` to `PAYSTACK_WEBHOOK_PATH` (`/webhook/paystack`). We verify the **X-Paystack-Signature** (HMAC-SHA512 of the raw body) and credit the user's wallet **without any admin action**. Duplicate deliveries are de-duplicated and amounts are never credited beyond the reserved amount.
+- **Bank-transfer (NUBAN) settlement** — optionally assign each user a dedicated virtual account via `generateVirtualAccount()` (`dedicated_account.assign.success` is captured), so transfers to their NUBAN are attributed by account number / customer code and auto-credited on `transfer.received` / `transfer.success`.
+
+To receive webhooks, set the Paystack dashboard webhook URL to `https://<your-domain>/webhook/paystack`. In `POLLING=false` mode your bot webhook still lives at `WEBHOOK_PATH` (`/webhook`).
+
+When `PAYSTACK_SECRET_KEY` is not set, the Paystack routes are simply not mounted and funding falls back to the manual bank transfer + admin top-up flow — the bot keeps working purely on that.
 
 ---
 
@@ -157,7 +172,7 @@ Notes:
 - [x] Funding: configurable bank details or instant checkout link + receipt/ref submission that **pings all admins** and stores a `fund_requests` audit trail
 - [x] Rate-limit per user, per hour (`RATE_LIMIT_QUERIES_PER_HOUR`)
 - [ ] chrome renderer for pixel-perfect HTML slips (`PDF_RENDERER=chrome`)
-- [ ] Auto-funding settlement webhook (Paystack/Flutterwave → auto-credit wallets)
+- [x] Auto-funding settlement webhook (Paystack → auto-credit wallets) — **built: instant checkout, HMAC-verified `charge.success` webhook, dedicated NUBAN `transfer` settlement**
 - [ ] Export admin stats CSV / charts
 
 ---

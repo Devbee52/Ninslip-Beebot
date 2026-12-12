@@ -79,7 +79,7 @@ function fundMessage(balance) {
       '',
       '_After paying, tap **✅ I have paid** and send the transaction reference so an admin credits your wallet instantly._',
     );
-  } else if (p.accountNumber) {
+  } else if (config.paystack.secretKey) {
     lines.push(
       '',
       `Top up between **${fmtN(p.minAmount)} and ${fmtN(p.maxAmount)}** via bank transfer to:`,

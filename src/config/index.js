@@ -64,6 +64,15 @@ const config = {
     linkUrl: process.env.PAYMENT_LINK_URL || '',
   },
 
+  paystack: {
+    // Secret key used for the server-side calls AND HMAC signature check on
+    // the auto-settlement webhook. Leave blank to keep payment manual.
+    secretKey: process.env.PAYSTACK_SECRET_KEY || '',
+    publicKey: process.env.PAYSTACK_PUBLIC_KEY || '',
+    webhookPath: process.env.PAYSTACK_WEBHOOK_PATH || '/webhook/paystack',
+    preferredBank: process.env.PAYSTACK_PREFERRED_BANK || '',
+  },
+
   limits: {
     // Max verification queries a user may run per rolling hour (0 = unlimited).
     queriesPerHour: int(process.env.RATE_LIMIT_QUERIES_PER_HOUR, 0),

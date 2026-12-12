@@ -92,9 +92,11 @@ function usersPage(offset, perPage, total) {
   return { inline_keyboard: rows, perPage, total };
 }
 
-function fundKeyboard({ linkUrl } = {}) {
+function fundKeyboard({ linkUrl, instant } = {}) {
   const rows = [];
-  if (linkUrl) {
+  if (instant) {
+    rows.push([{ text: '⚡ Instant Top-up (Card/Transfer)', callback_data: 'action:pay_now' }]);
+  } else if (linkUrl) {
     rows.push([{ text: '💳 Pay with Card / Transfer', url: linkUrl }]);
   }
   rows.push([

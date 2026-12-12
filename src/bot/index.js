@@ -5,6 +5,7 @@ const logger = require('../utils/logger');
 const db = require('../services/db');
 const credits = require('../services/credits');
 const policy = require('../services/policy');
+const payments = require('../services/payments');
 const state = require('./state');
 const keyboards = require('./keyboards');
 const messages = require('./messages');
@@ -218,8 +219,22 @@ async function handleCallback(bot, cb) {
   if (data === 'action:fund') {
     const bal = credits.balance(u.id);
     await edit(messages.fundMessage(bal), {
-      reply_markup: keyboards.fundKeyboard({ linkUrl: config.payment.linkUrl }),
+      reply_markup: keyboards.fundKeyboard({ linkUrl: config.payment.linkUrl, instant: payments.isEnabled() }),
     });
+    return;
+  }
+  if (data === 'action:pay_now') {
+    if (!payments.isEnabled()) {
+      await edit('⚠️ Instant checkout is not enabled. Please use the bank transfer option.', { reply_markup: keyboards.backToMenu() });
+      return;
+    }
+    state.set(u.id, { step: 'AWAIT_FUND_AMOUNT' });
+    await edit(`💳 **Instant Paystack checkout**
+
+Send the amount you want to top up.
+
+Min: **${config.payment.minAmount}** NGN · Max: **${config.payment.maxAmount}** NGN`,
+      { reply_markup: keyboards.backToMenu() });
     return;
   }
   if (data === 'action:fund_done') {
@@ -413,6 +428,38 @@ async function handleText(bot, msg) {
       parse_mode: 'Markdown',
       reply_markup: keyboards.tierKeyboard('tier:phone'),
     }).catch(() => {});
+    return;
+  }
+
+  if (s.step === 'AWAIT_FUND_AMOUNT') {
+    const dollars = Number(text.replace(/[^0-9.]/g, ''));
+    const amount = Math.round(dollars);
+    if (!Number.isFinite(amount) || amount <= 0 || amount > config.payment.maxAmount || amount < config.payment.minAmount) {
+      await bot.sendMessage(u.id, `⚠️ Enter an amount between **${config.payment.minAmount}** and **${config.payment.maxAmount}** NGN.`, {
+        parse_mode: 'Markdown', reply_markup: keyboards.backToMenu(),
+      }).catch(() => {});
+      return;
+    }
+    try {
+      const checkout = await payments.initializeCheckout(u.id, amount);
+      await bot.sendMessage(u.id,
+        `💳 **Initiate payment**\n\nAmount: **${checkout.amount}** NGN\n\nTap the button to open the secure Paystack checkout. Your wallet is credited **automatically** once payment confirms — no admin needed.`,
+        {
+          parse_mode: 'Markdown',
+          reply_markup: {
+            inline_keyboard: [
+              [{ text: '🔓 Open Checkout', url: checkout.authorizationUrl }],
+              [{ text: '◀️ Back', callback_data: 'action:fund' }],
+            ],
+          },
+        },
+      ).catch(() => {});
+      state.clear(u.id);
+    } catch (e) {
+      logger.error({ err: (e && e.message) || String(e) }, 'fund.initialize_error');
+      await bot.sendMessage(u.id, '⚠️ Could not start the checkout. Please try again later or use bank transfer.', { reply_markup: keyboards.backToMenu() }).catch(() => {});
+      state.clear(u.id);
+    }
     return;
   }
 

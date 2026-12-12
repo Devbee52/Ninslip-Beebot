@@ -73,7 +73,34 @@ function open() {
       created_at TEXT NOT NULL
     );
     CREATE INDEX IF NOT EXISTS idx_fund_requests_status ON fund_requests(status, created_at DESC);
+
+    CREATE TABLE IF NOT EXISTS payment_links (
+      reference  TEXT PRIMARY KEY,
+      user_id    INTEGER NOT NULL REFERENCES users(id),
+      amount     INTEGER NOT NULL,
+      status     TEXT NOT NULL DEFAULT 'pending',  -- pending | credited
+      created_at TEXT NOT NULL,
+      credited_at TEXT
+    );
+    CREATE INDEX IF NOT EXISTS idx_payment_links_user ON payment_links(user_id, created_at DESC);
+
+    -- Paystack virtual accounts / customer codes for bank-transfer auto-settlement
+    CREATE INDEX IF NOT EXISTS idx_payment_links_user ON payment_links(user_id, created_at DESC);
   `);
+
+  // Idempotent column migrations (SQLite has no ALTER TABLE IF NOT EXISTS).
+  const cols = db.prepare(`PRAGMA table_info(users)`).all().map((c) => c.name);
+  const addCol = (name, decl) => {
+    if (!cols.includes(name)) {
+      db.exec(`ALTER TABLE users ADD COLUMN ${name} ${decl}`);
+    }
+  };
+  addCol('paystack_customer', 'TEXT');
+  addCol('virtual_account_number', 'TEXT');
+  addCol('virtual_account_bank', 'TEXT');
+
+  // Now that the columns exist, create the supporting index.
+  db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_users_paystack_customer ON users(paystack_customer) WHERE paystack_customer IS NOT NULL`);
 
   // Seed free trial credits for users created before this column existed
   db.prepare(
@@ -107,6 +134,10 @@ const userStmts = () => {
     count: d.prepare('SELECT COUNT(*) AS n FROM users'),
     countActive: d.prepare("SELECT COUNT(*) AS n FROM users WHERE status = 'active'"),
     list: d.prepare('SELECT * FROM users ORDER BY created_at DESC LIMIT ? OFFSET ?'),
+    setCustomer: d.prepare('UPDATE users SET paystack_customer = ? WHERE id = ?'),
+    setVirtualAccount: d.prepare("UPDATE users SET virtual_account_number = ?, paystack_customer = COALESCE(NULLIF(?, ''), paystack_customer), virtual_account_bank = '' WHERE id = ?"),
+    byVirtualAccount: d.prepare('SELECT * FROM users WHERE virtual_account_number = ?'),
+    byCustomerCode: d.prepare('SELECT * FROM users WHERE paystack_customer = ?'),
   };
 };
 
@@ -159,6 +190,19 @@ const stateStmts = () => {
   };
 };
 
+const paymentLinkStmts = () => {
+  const d = open();
+  return {
+    insert: d.prepare(`
+      INSERT INTO payment_links (reference, user_id, amount, status, created_at)
+      VALUES (@reference, @user_id, @amount, @status, @created_at)
+    `),
+    getByRef: d.prepare('SELECT * FROM payment_links WHERE reference = ?'),
+    mark: d.prepare('UPDATE payment_links SET status = @status, credited_at = @credited_at WHERE reference = @reference'),
+    userPending: d.prepare("SELECT COALESCE(SUM(amount),0) AS total FROM payment_links WHERE user_id = ? AND status = 'pending'"),
+  };
+};
+
 module.exports = {
   open,
   nowIso,
@@ -167,6 +211,7 @@ module.exports = {
   creditStmts,
   fundStmts,
   stateStmts,
+  paymentLinkStmts,
   /** @returns {import('better-sqlite3').Database} */
   get raw() {
     return open();
