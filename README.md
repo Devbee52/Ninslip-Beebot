@@ -109,23 +109,35 @@ npm start
 | `FREE_TRIAL_QUERIES` | Free phone verifications per new user (0 = off) |
 | `PDF_RENDERER` | `pdfmake` (default, zero deps) or `chrome` |
 | `POLLING` | `true` = long-polling (Railway-friendly, no TLS), `false` + `WEBHOOK_DOMAIN` = webhook |
-| `DB_PATH` | SQLite file path; **on Railway point it at a mounted volume** (`/data/...`) |
+| `DB_PATH` | SQLite file path; **on Railway point it at a mounted volume** (`/data/ninslip.sqlite`). If unset on Railway it auto-defaults to `/data/ninslip.sqlite` |
+| `DATABASE_URL` | **Reserved for future PostgreSQL** — not needed now; SQLite on a volume is fully durable |
 | `ADMIN_API_TOKEN` | Optional bearer token guarding the web admin JSON API |
 | `PAYSTACK_SECRET_KEY` | **Optional.** Enables instant top-up + NUBAN auto-settlement (see below) |
 
 ---
 
-## Deploy on Railway 🚄
+## Deploy on Railway 🚄 (with persistent data)
+
+> **Data persistence is REQUIRED.** The container filesystem is wiped on every
+> deploy/restart. Without a volume, every redeploy resets all users, wallets,
+> query history and credit logs. The bot refuses to silently lose data:
+> it logs a loud warning at startup if the DB lives inside the app directory.
 
 1. Create a new Railway project from your GitHub repo.
 2. Add the env vars above (`.env.example` blocks are commented per-var).
-3. Optional: add a **Volume** at `/data` and set `DB_PATH=/data/ninslip.sqlite` so users/credits survive new deploys.
+3. **Add a Volume** — Railway Dashboard → your service → **Settings → Volumes** → **New Volume**:
+   - Mount path: **`/data`**
+   - Size: 1 GB is plenty for thousands of users (SQLite is tiny)
+   - Leave `DB_PATH` **unset** (the app auto-defaults to `/data/ninslip.sqlite` on Railway), or set it explicitly to `DB_PATH=/data/ninslip.sqlite`.
 4. Deploy. `railway.json` already sets `node src/index.js` and a `/healthz` healthcheck.
 5. Open the generated public URL: `/` shows ops status; `/api/admin/stats` shows JSON stats.
 
 Notes:
 - Default **polling mode** needs no domain/TLS — simplest & free-tier friendly.
 - Railway's `PORT` is honored by the web panel automatically.
+- **Render**: add a **Disk** mounted at `/data` and set `DB_PATH=/data/ninslip.sqlite`.
+- **Fly.io**: `fly volumes create ninslip_data --size 1` then `fly deploy` (mount point `/data`).
+- **Why not PostgreSQL?** The storage layer is synchronous `better-sqlite3`; SQLite with WAL on a volume is fully durable for this single-writer workload and needs zero extra services or credentials. A future `DATABASE_URL`/PostgreSQL migration is possible but unnecessary for persistence.
 
 ---
 

@@ -52,11 +52,13 @@ function tierKeyboard(action = 'tier') {
   };
 }
 
-function retryKeyboard(phone) {
+function retryKeyboard(input, type = 'phone') {
+  // callback_data carries both the query type and the raw input so the retry
+  // handler can restore the exact flow (max 64 bytes; inputs are digits only).
   return {
     inline_keyboard: [
       [
-        { text: '🔄 Try Again', callback_data: `retry:${phone}` },
+        { text: '🔄 Try Again', callback_data: `retry:${type}:${input}` },
         { text: '◀️ Menu', callback_data: 'action:menu' },
       ],
     ],

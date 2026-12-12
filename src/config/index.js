@@ -45,7 +45,14 @@ const config = {
   },
 
   db: {
-    path: process.env.DB_PATH || path.join(__dirname, '..', '..', 'data', 'ninslip.sqlite'),
+    // Persistent SQLite file. On Railway the container filesystem is wiped on
+    // every deploy, so when no DB_PATH is set we default to /data (the
+    // conventional Railway volume mount point) instead of a throwaway path
+    // inside the image. Users who prefer PostgreSQL can point DATABASE_URL at
+    // it later (see README) — the storage layer stays SQLite for now.
+    path: process.env.DB_PATH
+      || (process.env.RAILWAY_SERVICE_ID || process.env.RAILWAY_STATIC_URL ? '/data/ninslip.sqlite' : null)
+      || path.join(__dirname, '..', '..', 'data', 'ninslip.sqlite'),
   },
 
   pdf: {

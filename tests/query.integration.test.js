@@ -154,6 +154,41 @@ test('runQuery rejects bad input without charging', async () => {
   assert.strictEqual(credits.balance(4242), before);
 });
 
+// ---- NIN (by NIN) end-to-end: charge -> POST /nin/ -> PDF -> deliver -> record ----
+test('NIN query flow works end-to-end via /nin/ endpoint', async () => {
+  const qr = require('../src/bot/queryRunner');
+
+  class NinFakeClient {
+    async verify(endpoint, body) {
+      assert.strictEqual(endpoint, '/nin/');
+      assert.strictEqual(body.nin, '12345678901');
+      return { raw: fakePayload, data: fakePayload.data };
+    }
+  }
+  _setClientForTesting(new RateLimitedClient(new NinFakeClient(), 1));
+
+  const before = credits.balance(4242);
+  const sentNinDocs = [];
+  const fakeBotNin = {
+    async sendDocument(c, b, o) { sentNinDocs.push({ bytes: b.length }); },
+    async sendMessage() {},
+  };
+
+  // Ensure the handleText AWAIT_NIN gate accepts the NIN then it lands here
+  const res = await qr.runQuery({
+    bot: fakeBotNin, userId: 4242, chatId: 4242,
+    user: db.userStmts().get.get(4242), tier: 'regular', type: 'nin', input: '12345678901',
+  });
+
+  assert.strictEqual(res.ok, true, `NIN query should succeed: ${JSON.stringify(res)}`);
+  assert.strictEqual(sentNinDocs.length, 1, 'NIN result PDF delivered');
+  assert.ok(sentNinDocs[0].bytes > 5000);
+  assert.strictEqual(credits.balance(4242), before - credits.tierPrice('regular'), 'regular price charged');
+  const row = db.queryStmts().get.get(res.rowId);
+  assert.strictEqual(row.status, 'success');
+  assert.strictEqual(row.query_type, 'nin');
+});
+
 test('cleanup temp db', () => {
   db.raw.close();
   fs.rmSync(tmpDir, { recursive: true, force: true });

@@ -13,6 +13,29 @@ function open() {
   const dir = path.dirname(config.db.path);
   fs.mkdirSync(dir, { recursive: true });
 
+  // ---- persistence guard ------------------------------------------------
+  // Warn loudly when the DB file lives on an ephemeral filesystem in
+  // production (Railway/Render/Fly wipe the container FS on redeploy), so
+  // users/credits are never silently lost. The fix is a mounted volume:
+  //   Railway  -> add a Volume at /data (DB_PATH=/data/ninslip.sqlite)
+  //   Render   -> add a Disk at /data
+  //   Fly.io   -> attach a volume at /data
+  const onRailway = Boolean(process.env.RAILWAY_SERVICE_ID || process.env.RAILWAY_STATIC_URL || process.env.RAILWAY_ENVIRONMENT);
+  const isProd = config.nodeEnv === 'production';
+  if (isProd) {
+    const insideAppDir = dir.startsWith(path.join(__dirname, '..', '..'));
+    if (onRailway && insideAppDir) {
+      logger.warn({ dir }, 'db.ephemeral_path', 'DB_PATH is inside the app directory on Railway — data will be LOST on every deploy. Mount a volume and set DB_PATH=/data/ninslip.sqlite.');
+    }
+    // Verify the directory is actually writable; fail fast if it is not.
+    try {
+      fs.accessSync(dir, fs.constants.W_OK);
+    } catch (e) {
+      logger.error({ dir, err: e.message }, 'db.dir_not_writable');
+      throw new Error(`Database directory is not writable: ${dir}. Set DB_PATH to a persistent, writable location.`);
+    }
+  }
+
   db = new Database(config.db.path);
   db.pragma('journal_mode = WAL');
   db.pragma('busy_timeout = 5000');

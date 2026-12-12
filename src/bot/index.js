@@ -51,7 +51,7 @@ async function handleCommand(bot, msg) {
     const row = db.userStmts().get.get(u.id);
     if (!row) { await bot.sendMessage(u.id, 'Please /start first.', {}).catch(() => {}); return; }
     const bal = credits.balance(u.id);
-    const qc = db.queryStmts().byUser(u.id, 1000, 0).all().length;
+    const qc = db.queryStmts().byUser.all(u.id, 1000, 0).length;
     await bot.sendMessage(u.id, messages.balanceMessage({ balance: bal, free_queries: row.free_queries }, qc), { parse_mode: 'Markdown' }).catch(() => {});
     return;
   }
@@ -101,12 +101,12 @@ async function handleCallback(bot, cb) {
   if (data === 'action:balance') {
     const row = db.userStmts().get.get(u.id);
     const bal = credits.balance(u.id);
-    const qc = row ? db.queryStmts().byUser(u.id, 1000, 0).all().length : 0;
+    const qc = row ? db.queryStmts().byUser.all(u.id, 1000, 0).length : 0;
     await edit(messages.balanceMessage({ balance: bal, free_queries: row ? row.free_queries : 0 }, qc), { reply_markup: keyboards.backToMenu() });
     return;
   }
   if (data === 'action:history') {
-    const rows = db.queryStmts().byUser(u.id, 10, 0).all();
+    const rows = db.queryStmts().byUser.all(u.id, 10, 0);
     const funding = db.creditStmts().history.all(u.id, 10, 0);
     const bal = credits.balance(u.id);
     const items = [];
@@ -122,6 +122,29 @@ async function handleCallback(bot, cb) {
       return;
     }
     await edit(`📜 **Wallet activity**\n\n💰 Balance: **${messages.fmtN(bal)}**\n\n${items.slice(0, 12).join('\n')}`, { reply_markup: keyboards.backToMenu() });
+    return;
+  }
+
+  // ---------- retry a failed query ----------
+  const retryMatch = /^retry:(phone|nin|bvn):(.+)$/.exec(data);
+  if (retryMatch) {
+    const rtype = retryMatch[1];
+    const rinput = retryMatch[2];
+    const cur = state.get(u.id);
+    // Restore the pending input so the user can pick a slip type and confirm
+    // again without re-typing the number.
+    const patch = {
+      step: null,
+      tier: cur.tier || 'regular',
+      lastPhone: rtype === 'phone' ? rinput : (cur.lastPhone || null),
+      lastNin: rtype === 'nin' ? rinput : (cur.lastNin || null),
+      lastBvn: rtype === 'bvn' ? rinput : (cur.lastBvn || null),
+    };
+    state.set(u.id, patch);
+    await edit(`🔄 Retrying **${rtype === 'phone' ? rinput : (rtype === 'nin' ? 'NIN ' + rinput : 'BVN ' + rinput)}** — choose your **slip type**:`, {
+      parse_mode: 'Markdown',
+      reply_markup: keyboards.tierKeyboard(`tier:${rtype}`),
+    });
     return;
   }
 
@@ -216,9 +239,9 @@ async function handleCallback(bot, cb) {
           reply_markup: { inline_keyboard: [[{ text: '💳 Fund Wallet', callback_data: 'action:fund' }, { text: '◀️ Menu', callback_data: 'action:menu' }]] },
         }).catch(() => {});
       } else if (res && res.reason) {
-        await bot.sendMessage(chatId, messages.errorMessage({ code: res.reason }), { parse_mode: 'Markdown', reply_markup: keyboards.retryKeyboard(input) }).catch(() => {});
+        await bot.sendMessage(chatId, messages.errorMessage({ code: res.reason }), { parse_mode: 'Markdown', reply_markup: keyboards.retryKeyboard(input, type) }).catch(() => {});
       } else {
-        await bot.sendMessage(chatId, messages.errorMessage({}), { parse_mode: 'Markdown', reply_markup: keyboards.retryKeyboard(input) }).catch(() => {});
+        await bot.sendMessage(chatId, messages.errorMessage({}), { parse_mode: 'Markdown', reply_markup: keyboards.retryKeyboard(input, type) }).catch(() => {});
       }
     } finally {
       if (release) release();
