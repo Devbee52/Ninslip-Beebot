@@ -29,8 +29,8 @@ async function startTelegramBot() {
   return bot;
 }
 
-function startWeb(onUpdate) {
-  const app = createWebApp({ onUpdate, webhookPath: config.telegram.webhookPath });
+function startWeb(onUpdate, bot) {
+  const app = createWebApp({ onUpdate, bot, webhookPath: config.telegram.webhookPath });
   // Honour Railway's PORT first, then WEBHOOK_PORT, then the config default.
   const port = Number(process.env.PORT) || config.telegram.webhookPort || 8080;
   // In polling mode we still expose the ops/web admin panel on the same port.
@@ -54,7 +54,7 @@ async function main() {
   logger.info('db.ready');
 
   const bot = await startTelegramBot();
-  startWeb((body) => bot.processUpdate(body));
+  startWeb((body) => bot.processUpdate(body), bot);
 
   process.on('SIGINT', () => { logger.info('shutdown'); process.exit(0); });
   process.on('SIGTERM', () => { logger.info('shutdown'); process.exit(0); });

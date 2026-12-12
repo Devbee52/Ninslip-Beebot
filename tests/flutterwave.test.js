@@ -236,6 +236,78 @@ test('unknown Flutterwave charge event is ignored', async () => {
   assert.strictEqual(s, null);
 });
 
+test('verifyTransactionStatus reports a successful live transaction', async () => {
+  const realRequest = undici.request;
+  undici.request = async (url) => {
+    assert.match(url, /verify_by_reference/);
+    return { statusCode: 200, body: { json: async () => ({ status: 'success', data: { status: 'successful', amount: 1200 } }) } };
+  };
+  try {
+    const v = await payments.verifyTransactionStatus('FW-TX-1');
+    assert.strictEqual(v.success, true);
+    assert.strictEqual(v.amount, 1200);
+  } finally {
+    undici.request = realRequest;
+  }
+});
+
+test('verifyTransactionStatus reports a pending transaction as not successful', async () => {
+  const realRequest = undici.request;
+  undici.request = async () => ({ statusCode: 200, body: { json: async () => ({ status: 'success', data: { status: 'pending', amount: 900 } }) } });
+  try {
+    const v = await payments.verifyTransactionStatus('FW-TX-2');
+    assert.strictEqual(v.success, false);
+    assert.strictEqual(v.status, 'pending');
+  } finally {
+    undici.request = realRequest;
+  }
+});
+
+test('paymentLinkStmts().listByUser returns the most recent link first', () => {
+  seedUser(82);
+  const refA = `FW-LST-A-${Date.now()}`;
+  const refB = `FW-LST-B-${Date.now() + 1}`;
+  db.paymentLinkStmts().insert.run({ reference: refA, user_id: 82, amount: 100, status: 'pending', created_at: db.nowIso() });
+  const later = new Date(Date.now() + 5000).toISOString();
+  db.paymentLinkStmts().insert.run({ reference: refB, user_id: 82, amount: 200, status: 'pending', created_at: later });
+  const rows = db.paymentLinkStmts().listByUser.all(82, 1, 0);
+  assert.strictEqual(rows.length, 1);
+  assert.strictEqual(rows[0].reference, refB);
+});
+
+test('Flutterwave webhook route sends a Telegram confirmation after auto-credit', async () => {
+  const { createWebApp } = require('../src/admin/web');
+  const config = require('../src/config');
+  const reference = `FW-WEB-${Date.now()}`;
+  seedUser(83);
+  db.paymentLinkStmts().insert.run({
+    reference, user_id: 83, amount: 2500, status: 'pending', created_at: db.nowIso(),
+  });
+  const sent = [];
+  const bot = { sendMessage: async (userId, text, opts) => { sent.push({ userId, text, opts }); return {}; } };
+  const app = createWebApp({ webhookPath: config.flutterwave.webhookPath, bot });
+  const server = await new Promise((resolve) => { const s = app.listen(0, () => resolve(s)); });
+  const port = server.address().port;
+  try {
+    const res = await fetch(`http://127.0.0.1:${port}${config.flutterwave.webhookPath}`, {
+      method: 'POST',
+      headers: { 'verif-hash': config.flutterwave.webhookHash, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ event: 'charge.completed', data: { tx_ref: reference, status: 'successful', amount: 2500 } }),
+    });
+    assert.strictEqual(res.status, 200);
+    // The route settles async; poll briefly for the telegram send.
+    let tries = 0;
+    while (!sent.length && tries < 20) { await new Promise((r) => setTimeout(r, 25)); tries++; }
+    assert.strictEqual(credits.balance(83), 2500);
+    assert.strictEqual(sent.length, 1);
+    assert.strictEqual(sent[0].userId, 83);
+    assert.match(sent[0].text, /2,500/);
+    assert.match(sent[0].text, /new balance/i);
+  } finally {
+    server.close();
+  }
+});
+
 test('cleanup temp db', () => {
   try { fs.unlinkSync(tmp); } catch (_) {}
 });

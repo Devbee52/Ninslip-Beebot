@@ -85,6 +85,8 @@ function fundMessage(balance) {
       `Top up between **${fmtN(p.minAmount)} and ${fmtN(p.maxAmount)}** NGN.`,
       '',
       'Tap **⚡ Instant Top-up** and we\u2019ll generate a **virtual account number** for exactly the amount you want. Once you transfer, your wallet is **credited automatically** — no admin needed.',
+      '',
+      '_After paying, tap **✅ I have paid** and we\u2019ll confirm the credit instantly._',
     );
   } else if (config.paystack.secretKey) {
     lines.push(

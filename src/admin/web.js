@@ -28,7 +28,7 @@ function gate(req, res, next) {
   res.status(401).json({ error: 'unauthorized' });
 }
 
-function createWebApp({ onUpdate, webhookPath = '/webhook' } = {}) {
+function createWebApp({ onUpdate, bot, webhookPath = '/webhook' } = {}) {
   const app = express();
 
   // Capture the raw body for signature verification (Paystack HMAC is computed
@@ -52,6 +52,26 @@ function createWebApp({ onUpdate, webhookPath = '/webhook' } = {}) {
     });
   }
 
+  // Send a Telegram confirmation to the credited user right after an
+  // auto-settled deposit (Flutterwave or legacy Paystack).
+  function notifyCredit(summary) {
+    if (!bot || !summary || !summary.user_id || !summary.amount) return;
+    if (summary.duplicate) return;
+    const amount = summary.amount;
+    const reference = summary.reference || '';
+    const balance = credits.balance(summary.user_id);
+    const txt = [
+      '✅ **Deposit confirmed & wallet credited!**',
+      '',
+      `Amount: **₦${Number(amount).toLocaleString()}**`,
+      `Reference: \`${reference}\``,
+      `New balance: **₦${Number(balance).toLocaleString()}**`,
+    ].join('\n');
+    return bot.sendMessage(summary.user_id, txt, { parse_mode: 'Markdown' })
+      .then(() => logger.info({ user_id: summary.user_id, amount, reference }, 'payments.telegram_confirmed'))
+      .catch((e) => logger.warn({ err: e && e.message }, 'payments.telegram_confirmation_failed'));
+  }
+
   // Flutterwave auto-settlement webhook (active provider). Verify the
   // `verif-hash` header, then settle the charge. Always ack 200 so Flutterwave
   // stops retrying.
@@ -64,6 +84,7 @@ function createWebApp({ onUpdate, webhookPath = '/webhook' } = {}) {
       payments.handleEvent(req.body, req.headers)
         .then((summary) => {
           if (summary) logger.info(summary, 'flutterwave.webhook.settled');
+          notifyCredit(summary);
           res.sendStatus(200);
         })
         .catch((e) => {
@@ -86,6 +107,7 @@ function createWebApp({ onUpdate, webhookPath = '/webhook' } = {}) {
       payments.handleEvent(req.body, req.headers)
         .then((summary) => {
           if (summary) logger.info(summary, 'paystack.webhook.settled');
+          notifyCredit(summary);
           res.sendStatus(200);
         })
         .catch((e) => {

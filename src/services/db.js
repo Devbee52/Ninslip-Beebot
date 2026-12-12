@@ -205,6 +205,7 @@ const paymentLinkStmts = () => {
       VALUES (@reference, @user_id, @amount, @status, @created_at)
     `),
     getByRef: d.prepare('SELECT * FROM payment_links WHERE reference = ?'),
+    listByUser: d.prepare('SELECT * FROM payment_links WHERE user_id = ? ORDER BY created_at DESC LIMIT ? OFFSET ?'),
     setFlwRef: d.prepare('UPDATE payment_links SET flw_ref = ? WHERE reference = ?'),
     mark: d.prepare('UPDATE payment_links SET status = @status, credited_at = @credited_at WHERE reference = @reference'),
     userPending: d.prepare("SELECT COALESCE(SUM(amount),0) AS total FROM payment_links WHERE user_id = ? AND status = 'pending'"),

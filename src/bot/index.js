@@ -51,7 +51,7 @@ async function handleCommand(bot, msg) {
     const row = db.userStmts().get.get(u.id);
     if (!row) { await bot.sendMessage(u.id, 'Please /start first.', {}).catch(() => {}); return; }
     const bal = credits.balance(u.id);
-    const qc = db.queryStmts().byUser(u.id, 1000, 0).length;
+    const qc = db.queryStmts().byUser(u.id, 1000, 0).all().length;
     await bot.sendMessage(u.id, messages.balanceMessage({ balance: bal, free_queries: row.free_queries }, qc), { parse_mode: 'Markdown' }).catch(() => {});
     return;
   }
@@ -101,15 +101,27 @@ async function handleCallback(bot, cb) {
   if (data === 'action:balance') {
     const row = db.userStmts().get.get(u.id);
     const bal = credits.balance(u.id);
-    const qc = row ? db.queryStmts().byUser(u.id, 1000, 0).length : 0;
+    const qc = row ? db.queryStmts().byUser(u.id, 1000, 0).all().length : 0;
     await edit(messages.balanceMessage({ balance: bal, free_queries: row ? row.free_queries : 0 }, qc), { reply_markup: keyboards.backToMenu() });
     return;
   }
   if (data === 'action:history') {
-    const rows = db.queryStmts().byUser(u.id, 10, 0);
-    if (!rows.length) { await edit('📜 No queries yet.', { reply_markup: keyboards.backToMenu() }); return; }
-    const lines = rows.map((r) => `• ${r.created_at.slice(0, 16)} — **${r.query_type}** \`${r.input_value}\` — **${r.status}**${r.report_id ? ` (${r.report_id})` : ''}`);
-    await edit(`📜 **Last ${rows.length} queries**\n\n${lines.join('\n')}`, { reply_markup: keyboards.backToMenu() });
+    const rows = db.queryStmts().byUser(u.id, 10, 0).all();
+    const funding = db.creditStmts().history.all(u.id, 10, 0);
+    const bal = credits.balance(u.id);
+    const items = [];
+    for (const c of funding) {
+      const amt = Number(c.amount) || 0;
+      items.push(`${amt >= 0 ? '➕' : '➖'} **Credits ${amt >= 0 ? '+' : ''}${amt.toLocaleString()}** — ${c.reason || 'funding'} ${c.created_at ? '(\`' + c.created_at.slice(0, 16) + '\`)' : ''}`);
+    }
+    for (const r of rows) {
+      items.push(`• **${r.query_type}** \`${r.input_value}\` — **${r.status}**${r.report_id ? ` (${r.report_id})` : ''} (\`${r.created_at.slice(0, 16)}\`)`);
+    }
+    if (!items.length) {
+      await edit(`📜 No activity yet.\n\n💰 **Current balance: ${messages.fmtN(bal)}**`, { reply_markup: keyboards.backToMenu() });
+      return;
+    }
+    await edit(`📜 **Wallet activity**\n\n💰 Balance: **${messages.fmtN(bal)}**\n\n${items.slice(0, 12).join('\n')}`, { reply_markup: keyboards.backToMenu() });
     return;
   }
 
@@ -219,7 +231,7 @@ async function handleCallback(bot, cb) {
   if (data === 'action:fund') {
     const bal = credits.balance(u.id);
     await edit(messages.fundMessage(bal), {
-      reply_markup: keyboards.fundKeyboard({ linkUrl: config.payment.linkUrl, instant: payments.isEnabled() }),
+      reply_markup: keyboards.fundKeyboard({ linkUrl: config.payment.linkUrl, instant: payments.isEnabled(), flutterwave: payments.isFlutterwave() }),
     });
     return;
   }
@@ -282,6 +294,36 @@ Min: **${config.payment.minAmount}** NGN · Max: **${config.payment.maxAmount}**
     return;
   }
   if (data === 'action:fund_done') {
+    if (payments.isFlutterwave()) {
+      // Flutterwave auto-credits via webhook — never fall back to the legacy
+      // manual receipt state. Find the user's most recent top-up link and
+      // check whether it has already been credited.
+      const links = db.paymentLinkStmts().listByUser.all(u.id, 1, 0);
+      const latest = links[0];
+      if (latest && latest.status === 'credited') {
+        const bal = credits.balance(u.id);
+        await edit(`✅ **Confirmed!** Your payment of **${messages.fmtN(latest.amount)}** has been credited to your wallet.\n\n💰 **New balance: ${messages.fmtN(bal)}**`, { reply_markup: keyboards.backToMenu() });
+        return;
+      }
+      // Still pending. Try a live Flutterwave status re-check, but do NOT ask
+      // for a manual receipt or admin approval.
+      if (latest && latest.reference) {
+        try {
+          const v = await payments.verifyTransactionStatus(latest.reference);
+          if (v && v.success) {
+            // Verified and settled via the API — confirm immediately.
+            const bal = credits.balance(u.id);
+            await edit(`✅ **Confirmed!** Your payment of **${messages.fmtN(latest.amount)}** has been credited to your wallet.\n\n💰 **New balance: ${messages.fmtN(bal)}**`, { reply_markup: keyboards.backToMenu() });
+            return;
+          }
+        } catch (e) {
+          logger.warn({ err: e && e.message, ref: latest.reference }, 'fund.verify_status_error');
+        }
+      }
+      await edit('**Payment still being confirmed automatically.**\n\nOnce your bank transfer settles, your wallet updates within **seconds** — you don\u2019t need to do anything or wait for a manual admin approval.', { reply_markup: keyboards.backToMenu() });
+      return;
+    }
+    // Legacy (Paystack) manual-receipt flow.
     state.set(u.id, { step: 'AWAIT_FUND_REF' });
     await edit('Please send your **transaction reference or receipt text** (or just say "done"), and an admin will credit you shortly.', { reply_markup: keyboards.backToMenu() });
     return;

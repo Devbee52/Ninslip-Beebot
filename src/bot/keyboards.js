@@ -92,14 +92,16 @@ function usersPage(offset, perPage, total) {
   return { inline_keyboard: rows, perPage, total };
 }
 
-function fundKeyboard({ linkUrl, instant } = {}) {
+function fundKeyboard({ linkUrl, instant, flutterwave } = {}) {
   const rows = [];
   if (instant) {
     rows.push([{ text: '⚡ Instant Top-up (Card/Transfer)', callback_data: 'action:pay_now' }]);
   } else if (linkUrl) {
     rows.push([{ text: '💳 Pay with Card / Transfer', url: linkUrl }]);
   }
-  rows.push([{ text: '✅ I have paid (send receipt)', callback_data: 'action:fund_done' }]);
+  // Under Flutterwave the wallet auto-credits via webhook; the button just
+  // re-checks status. In legacy mode it's the manual receipt entry point.
+  rows.push([{ text: flutterwave ? '✅ I have paid' : '✅ I have paid (send receipt)', callback_data: 'action:fund_done' }]);
   rows.push([{ text: '◀️ Back', callback_data: 'action:menu' }]);
   return { inline_keyboard: rows };
 }

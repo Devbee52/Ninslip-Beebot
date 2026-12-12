@@ -401,6 +401,20 @@ async function handleFlutterwaveChargeCompleted(data) {
   return { user_id: link.user_id, amount: creditAmount, reference, provider: 'flutterwave' };
 }
 
+/**
+ * (Flutterwave) Verify the live status of a transaction by its `tx_ref`.
+ * Returns a normalized object, or null when no fundable status is found.
+ * Used by the "I have paid" button to re-check a still-pending top-up.
+ */
+async function verifyTransactionStatus(txRef) {
+  if (!isFlutterwave()) return null;
+  const data = await fwRequest('GET', `/transactions/verify_by_reference?tx_ref=${encodeURIComponent(txRef)}`);
+  const status = String((data && data.status) || '').toLowerCase();
+  const amount = Number((data && data.amount) || 0);
+  if (status !== 'successful') return { status, amount, success: false };
+  return { status, amount, success: true };
+}
+
 /** (Legacy Paystack) Ensure a unit customer exists; returns its customer_code. */
 async function ensureCustomer(userId) {
   const row = db.userStmts().get.get(userId);
@@ -418,6 +432,7 @@ module.exports = {
   initializeCheckout,
   isValidSignature,
   handleEvent,
+  verifyTransactionStatus,
   ensureCustomer,
   generateVirtualAccount,
 };
