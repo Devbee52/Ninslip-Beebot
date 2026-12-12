@@ -65,12 +65,26 @@ const config = {
   },
 
   paystack: {
-    // Secret key used for the server-side calls AND HMAC signature check on
-    // the auto-settlement webhook. Leave blank to keep payment manual.
+    // (Legacy) Secret key used for the server-side calls AND HMAC signature
+    // check on the auto-settlement webhook. Leave blank to keep payment manual.
     secretKey: process.env.PAYSTACK_SECRET_KEY || '',
     publicKey: process.env.PAYSTACK_PUBLIC_KEY || '',
     webhookPath: process.env.PAYSTACK_WEBHOOK_PATH || '/webhook/paystack',
     preferredBank: process.env.PAYSTACK_PREFERRED_BANK || '',
+  },
+
+  flutterwave: {
+    // Preferred provider. When FLW_SECRET_KEY is set, Flutterwave is used for
+    // online payments (dynamic virtual-account top-ups). Falls back to Paystack
+    // only if Flutterwave is not configured.
+    secretKey: process.env.FLW_SECRET_KEY || '',
+    webhookPath: process.env.FLW_WEBHOOK_PATH || '/webhook/flutterwave',
+    // Set on the Flutterwave dashboard (Settings → Webhooks). Sent back as the
+    // `verif-hash` header; we compare it to protect the settlement webhook.
+    webhookHash: process.env.FLW_WEBHOOK_HASH || '',
+    // Only used when the bot needs to mint its own webhook hash (less secure;
+    // prefer setting FLW_WEBHOOK_HASH explicitly).
+    defaultBankCode: process.env.FLW_DEFAULT_BANK_CODE || '',
   },
 
   limits: {

@@ -10,6 +10,14 @@ const test = require('node:test');
 const assert = require('node:assert');
 const crypto = require('crypto');
 
+// The fixed temp DB path can survive between runs (parallel node --test).
+// Remove any leftover so the UNIQUE-constraint on payment_links.reference
+// doesn't trip on a stale 'WH1' row from a previous execution.
+const fs = require('fs');
+['sqlite', 'sqlite-shm', 'sqlite-wal'].forEach((ext) => {
+  try { fs.unlinkSync(`/tmp/webhook-test.${ext}`); } catch (_) {}
+});
+
 process.env.BOT_TOKEN = '123:test';
 process.env.ADMIN_IDS = '1';
 process.env.NINSLIP_API_KEY = 'a0'.repeat(32);

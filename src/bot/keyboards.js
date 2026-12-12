@@ -99,11 +99,8 @@ function fundKeyboard({ linkUrl, instant } = {}) {
   } else if (linkUrl) {
     rows.push([{ text: '💳 Pay with Card / Transfer', url: linkUrl }]);
   }
-  rows.push([{ text: '🏦 Get My Dedicated Account (Bank-Transfer)', callback_data: 'action:dedicated_account' }]);
-  rows.push([
-    { text: '✅ I have paid (send receipt)', callback_data: 'action:fund_done' },
-    { text: '◀️ Back', callback_data: 'action:menu' },
-  ]);
+  rows.push([{ text: '✅ I have paid (send receipt)', callback_data: 'action:fund_done' }]);
+  rows.push([{ text: '◀️ Back', callback_data: 'action:menu' }]);
   return { inline_keyboard: rows };
 }
 

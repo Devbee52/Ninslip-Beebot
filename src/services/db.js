@@ -80,7 +80,8 @@ function open() {
       amount     INTEGER NOT NULL,
       status     TEXT NOT NULL DEFAULT 'pending',  -- pending | credited
       created_at TEXT NOT NULL,
-      credited_at TEXT
+      credited_at TEXT,
+      flw_ref    TEXT                       -- Flutterwave order reference (dynamic VA)
     );
     CREATE INDEX IF NOT EXISTS idx_payment_links_user ON payment_links(user_id, created_at DESC);
 
@@ -98,6 +99,12 @@ function open() {
   addCol('paystack_customer', 'TEXT');
   addCol('virtual_account_number', 'TEXT');
   addCol('virtual_account_bank', 'TEXT');
+
+  // payment_links schema migration for the Flutterwave dynamic-VA order ref.
+  const plCols = db.prepare(`PRAGMA table_info(payment_links)`).all().map((c) => c.name);
+  if (!plCols.includes('flw_ref')) {
+    db.exec(`ALTER TABLE payment_links ADD COLUMN flw_ref TEXT`);
+  }
 
   // Now that the columns exist, create the supporting index.
   db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_users_paystack_customer ON users(paystack_customer) WHERE paystack_customer IS NOT NULL`);
@@ -198,6 +205,7 @@ const paymentLinkStmts = () => {
       VALUES (@reference, @user_id, @amount, @status, @created_at)
     `),
     getByRef: d.prepare('SELECT * FROM payment_links WHERE reference = ?'),
+    setFlwRef: d.prepare('UPDATE payment_links SET flw_ref = ? WHERE reference = ?'),
     mark: d.prepare('UPDATE payment_links SET status = @status, credited_at = @credited_at WHERE reference = @reference'),
     userPending: d.prepare("SELECT COALESCE(SUM(amount),0) AS total FROM payment_links WHERE user_id = ? AND status = 'pending'"),
   };

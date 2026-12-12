@@ -30,9 +30,10 @@ test('isEnabled reflects PAYSTACK_SECRET_KEY', () => {
 test('Paystack HMAC signature verification', () => {
   const raw = JSON.stringify({ event: 'charge.success', data: { reference: 'R1', amount: 100000 } });
   const good = crypto.createHmac('sha512', process.env.PAYSTACK_SECRET_KEY).update(raw).digest('hex');
-  assert.strictEqual(payments.isValidSignature(raw, good), true);
-  assert.strictEqual(payments.isValidSignature(raw, 'nope'), false);
-  assert.strictEqual(payments.isValidSignature(raw, ''), false);
+  const headers = (sig) => ({ 'x-paystack-signature': sig });
+  assert.strictEqual(payments.isValidSignature(raw, headers(good)), true);
+  assert.strictEqual(payments.isValidSignature(raw, headers('nope')), false);
+  assert.strictEqual(payments.isValidSignature(raw, headers('')), false);
 });
 
 test('charge.success webhook auto-credits the mapped user once', async () => {

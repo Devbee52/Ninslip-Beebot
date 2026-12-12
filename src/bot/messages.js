@@ -79,6 +79,13 @@ function fundMessage(balance) {
       '',
       '_After paying, tap **✅ I have paid** and send the transaction reference so an admin credits your wallet instantly._',
     );
+  } else if (config.flutterwave.secretKey) {
+    lines.push(
+      '',
+      `Top up between **${fmtN(p.minAmount)} and ${fmtN(p.maxAmount)}** NGN.`,
+      '',
+      'Tap **⚡ Instant Top-up** and we\u2019ll generate a **virtual account number** for exactly the amount you want. Once you transfer, your wallet is **credited automatically** — no admin needed.',
+    );
   } else if (config.paystack.secretKey) {
     lines.push(
       '',

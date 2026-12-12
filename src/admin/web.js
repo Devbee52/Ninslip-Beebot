@@ -52,17 +52,38 @@ function createWebApp({ onUpdate, webhookPath = '/webhook' } = {}) {
     });
   }
 
-  // Paystack auto-settlement webhook. Verify the HMAC signature, then settle
-  // eligible events. Always ack 200 so Paystack stops retrying.
-  if (payments.isEnabled()) {
+  // Flutterwave auto-settlement webhook (active provider). Verify the
+  // `verif-hash` header, then settle the charge. Always ack 200 so Flutterwave
+  // stops retrying.
+  if (payments.isFlutterwave()) {
+    app.post(config.flutterwave.webhookPath, (req, res) => {
+      if (!payments.isValidSignature('', { 'verif-hash': req.get('verif-hash') })) {
+        logger.warn({ ip: req.ip }, 'flutterwave.webhook.bad_hash');
+        return res.status(401).json({ error: 'invalid verif-hash' });
+      }
+      payments.handleEvent(req.body, req.headers)
+        .then((summary) => {
+          if (summary) logger.info(summary, 'flutterwave.webhook.settled');
+          res.sendStatus(200);
+        })
+        .catch((e) => {
+          logger.error({ err: (e && e.message) || String(e) }, 'flutterwave.webhook.error');
+          res.sendStatus(200);
+        });
+    });
+  }
+
+  // Legacy Paystack auto-settlement webhook. Verify the HMAC signature, then
+  // settle eligible events. Only mounted when Flutterwave is NOT active.
+  if (payments.isEnabled() && !payments.isFlutterwave()) {
     app.post(config.paystack.webhookPath, (req, res) => {
       const raw = req.rawBody || '';
       const sig = req.get('x-paystack-signature') || '';
-      if (!payments.isValidSignature(raw, sig)) {
+      if (!payments.isValidSignature(raw, { 'x-paystack-signature': sig })) {
         logger.warn({ ip: req.ip }, 'paystack.webhook.bad_signature');
         return res.status(401).json({ error: 'invalid signature' });
       }
-      payments.handleEvent(req.body)
+      payments.handleEvent(req.body, req.headers)
         .then((summary) => {
           if (summary) logger.info(summary, 'paystack.webhook.settled');
           res.sendStatus(200);

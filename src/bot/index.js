@@ -247,6 +247,19 @@ async function handleCallback(bot, cb) {
         },
       });
     } catch (e) {
+      // Under Flutterwave, permanent accounts need a customer BVN/NIN. Guide
+      // users to the dynamic (single-use) Instant Top-up path instead.
+      if (e && e.code === 'FLW_STATIC_REQUIRES_KYC') {
+        await edit('🚫 Permanent per-user accounts aren\u2019t enabled right now — they require your BVN/NIN.\n\nInstead, tap **⚡ Instant Top-up** and we\u2019ll generate a **temporary virtual account number** for exactly what you want to pay (no KYC needed).', {
+          reply_markup: {
+            inline_keyboard: [
+              [{ text: '⚡ Instant Top-up', callback_data: 'action:pay_now' }],
+              [{ text: '◀️ Back', callback_data: 'action:fund' }],
+            ],
+          },
+        });
+        return;
+      }
       logger.error({ err: (e && e.message) || String(e) }, 'dedicated_account.error');
       await edit(messages.dedicatedAccountMessage(null), { reply_markup: keyboards.backToMenu() });
     }
@@ -258,9 +271,11 @@ async function handleCallback(bot, cb) {
       return;
     }
     state.set(u.id, { step: 'AWAIT_FUND_AMOUNT' });
-    await edit(`💳 **Instant Paystack checkout**
+    await edit(`⚡ **Instant Top-up**
 
 Send the amount you want to top up.
+
+We'll create a **virtual account number** for you to transfer into — your wallet is **credited automatically** once the transfer lands (no admin needed).
 
 Min: **${config.payment.minAmount}** NGN · Max: **${config.payment.maxAmount}** NGN`,
       { reply_markup: keyboards.backToMenu() });
@@ -471,18 +486,44 @@ async function handleText(bot, msg) {
     }
     try {
       const checkout = await payments.initializeCheckout(u.id, amount);
-      await bot.sendMessage(u.id,
-        `💳 **Initiate payment**\n\nAmount: **${checkout.amount}** NGN\n\nTap the button to open the secure Paystack checkout. Your wallet is credited **automatically** once payment confirms — no admin needed.`,
-        {
-          parse_mode: 'Markdown',
-          reply_markup: {
-            inline_keyboard: [
-              [{ text: '🔓 Open Checkout', url: checkout.authorizationUrl }],
-              [{ text: '◀️ Back', callback_data: 'action:fund' }],
-            ],
+      // Flutterwave dynamic virtual account -> show the NUBAN + amount to pay.
+      if (checkout.accountNumber) {
+        await bot.sendMessage(u.id,
+          `🏦 **Pay into your virtual account**
+
+Amount: **${checkout.amount}** NGN
+
+Transfer exactly **${checkout.amount} NGN** to the account below. Your wallet is **credited automatically** once the transfer confirms (usually within minutes).
+
+**Bank:** ${checkout.bank}
+**Account Number:** \`${checkout.accountNumber}\`
+${checkout.note ? `*${checkout.note}*
+` : ''}${checkout.expiresAt ? `\n⚠️ This account expires ${checkout.expiresAt}. If you miss it, tap Instant Top-up again for a fresh number.` : ''}`,
+          {
+            parse_mode: 'Markdown',
+            reply_markup: {
+              inline_keyboard: [
+                [{ text: '✅ I have paid', callback_data: 'action:fund_done' }],
+                [{ text: '◀️ Back', callback_data: 'action:fund' }],
+              ],
+            },
           },
-        },
-      ).catch(() => {});
+        ).catch(() => {});
+      } else {
+        // Legacy Paystack hosted checkout.
+        await bot.sendMessage(u.id,
+          `💳 **Initiate payment**\n\nAmount: **${checkout.amount}** NGN\n\nTap the button to open the secure checkout. Your wallet is credited **automatically** once payment confirms — no admin needed.`,
+          {
+            parse_mode: 'Markdown',
+            reply_markup: {
+              inline_keyboard: [
+                [{ text: '🔓 Open Checkout', url: checkout.authorizationUrl }],
+                [{ text: '◀️ Back', callback_data: 'action:fund' }],
+              ],
+            },
+          },
+        ).catch(() => {});
+      }
       state.clear(u.id);
     } catch (e) {
       logger.error({ err: (e && e.message) || String(e) }, 'fund.initialize_error');
